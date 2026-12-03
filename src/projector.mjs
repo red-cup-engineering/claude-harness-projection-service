@@ -107,21 +107,25 @@ export function projectClaudeHarness({ policyPath, repoRoot, target = repoRoot, 
   // throws if the root seat's records are missing or mismatched, so nothing
   // gets projected under an invalid root.
   verifyIncumbency(policy.rootSeating, repoRoot, policy.rootOffice, "root");
-  const projector = resolveOfficeProjector();
-  const flags = dryRun ? ["--dry-run"] : [];
-  const receipts = [];
-  for (const office of policy.colleagueOffices) {
+  // Qualify the entire roster before the installer can write the first agent.
+  const officePaths = policy.colleagueOffices.map((office) => {
     const officePath = join(repoRoot, office);
     if (!existsSync(officePath)) throw new Error(`policy names an office that seats nowhere: ${officePath}`);
     const id = office.split("/").at(-1).replace(/\.json$/u, "");
     verifyIncumbency(policy.colleagueSeatings[id], repoRoot, id);
+    return officePath;
+  });
+  const projector = resolveOfficeProjector();
+  const flags = dryRun ? ["--dry-run"] : [];
+  const receipts = [];
+  for (const officePath of officePaths) {
     const result = spawnSync(
       process.execPath,
       [projector, officePath, target, "--root", repoRoot, ...flags],
       { cwd: repoRoot, encoding: "utf8" },
     );
     if (result.status !== 0) {
-      throw new Error(`office projection failed for ${office}: ${result.stderr || result.stdout}`);
+      throw new Error(`office projection failed for ${officePath}: ${result.stderr || result.stdout}`);
     }
     receipts.push(result.stdout.trim());
   }

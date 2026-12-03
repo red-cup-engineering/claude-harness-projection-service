@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { verifySeatings } from "../src/projector.mjs";
+import { projectClaudeHarness, verifySeatings } from "../src/projector.mjs";
 
 test("Claude seat verification requires a canonical AI Character and a settled matching incumbency", (t) => {
   const repoRoot = mkdtempSync(join(tmpdir(), "claude-seat-"));
@@ -39,4 +39,33 @@ test("Claude seat verification requires a canonical AI Character and a settled m
   write(seating.character, { ...character, kind: "ai" });
   write(seating.incumbency, { ...incumbency, induction: "f" });
   assert.throws(verify, /required double settlement/);
+});
+
+test("projection qualifies all seats before calling the office installer", (t) => {
+  const repoRoot = mkdtempSync(join(tmpdir(), "claude-roster-"));
+  t.after(() => rmSync(repoRoot, { recursive: true, force: true }));
+  const write = (file, value) => writeFileSync(join(repoRoot, file), JSON.stringify(value));
+  const seating = (id, kind) => {
+    const character = `${id}-character.json`;
+    const incumbency = `${id}-incumbency.json`;
+    write(character, { id, name: id, kind, description: "Studies archived records." });
+    write(incumbency, { office: id, holder: id, recognition: "t", induction: "t" });
+    return { character, incumbency };
+  };
+  write("first.json", {});
+  write("second.json", {});
+  write("policy.json", {
+    type: "ClaudeAgentHarnessProjection",
+    actor: `actor:${"a".repeat(43)}`,
+    rootOffice: "root",
+    rootSeating: seating("root", "ai"),
+    colleagueOffices: ["first.json", "second.json"],
+    colleagueSeatings: { first: seating("first", "ai"), second: seating("second", "session") },
+  });
+
+  assert.throws(
+    () => projectClaudeHarness({ policyPath: join(repoRoot, "policy.json"), repoRoot }),
+    /invalid Character declaration .*second-character\.json for office 'second'/,
+  );
+  assert.equal(existsSync(join(repoRoot, ".claude")), false);
 });
