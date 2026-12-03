@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertPolicyActor } from "./actor.mjs";
+import { characterDeclaration } from "@red-cup-engineering/agentic-character-engineering-services-section/declaration";
 import { seatState } from "@red-cup-engineering/organizing/agency";
 import {
   checkSharedInstructionSources,
@@ -106,21 +107,25 @@ export function projectClaudeHarness({ policyPath, repoRoot, target = repoRoot, 
   // throws if the root seat's records are missing or mismatched, so nothing
   // gets projected under an invalid root.
   verifyIncumbency(policy.rootSeating, repoRoot, policy.rootOffice, "root");
-  const projector = resolveOfficeProjector();
-  const flags = dryRun ? ["--dry-run"] : [];
-  const receipts = [];
-  for (const office of policy.colleagueOffices) {
+  // Qualify the entire roster before the installer can write the first agent.
+  const officePaths = policy.colleagueOffices.map((office) => {
     const officePath = join(repoRoot, office);
     if (!existsSync(officePath)) throw new Error(`policy names an office that seats nowhere: ${officePath}`);
     const id = office.split("/").at(-1).replace(/\.json$/u, "");
     verifyIncumbency(policy.colleagueSeatings[id], repoRoot, id);
+    return officePath;
+  });
+  const projector = resolveOfficeProjector();
+  const flags = dryRun ? ["--dry-run"] : [];
+  const receipts = [];
+  for (const officePath of officePaths) {
     const result = spawnSync(
       process.execPath,
       [projector, officePath, target, "--root", repoRoot, ...flags],
       { cwd: repoRoot, encoding: "utf8" },
     );
     if (result.status !== 0) {
-      throw new Error(`office projection failed for ${office}: ${result.stderr || result.stdout}`);
+      throw new Error(`office projection failed for ${officePath}: ${result.stderr || result.stdout}`);
     }
     receipts.push(result.stdout.trim());
   }
@@ -142,7 +147,7 @@ export function projectClaudeHarness({ policyPath, repoRoot, target = repoRoot, 
 // the double-settlement state 'dignitas' (recognition and induction both
 // "t", via organizing's seatState over the record's own
 // recognition/induction fields), and whose holder resolves to an existing
-// character record of kind "session". A seat that is vacant, half-seated, in
+// Character declaration with kind "ai". A seat that is vacant, half-seated, in
 // repair (a Belnap "top" on either axis), failed (an explicit "f" on either
 // axis), or does not resolve at all throws instead of being projected — this
 // is the fix for harness-seats-bare-offices-without-incumbency, a bug where
@@ -186,18 +191,18 @@ function verifyIncumbency(seating, repoRoot, id, role = "colleague") {
   }
   let character;
   try {
-    character = JSON.parse(readFileSync(characterPath, "utf8"));
+    character = characterDeclaration(JSON.parse(readFileSync(characterPath, "utf8")));
   } catch (e) {
-    throw new Error(`character record ${characterPath} for office '${id}' is unreadable: ${e.message}`);
+    throw new Error(`invalid Character declaration ${characterPath} for office '${id}': ${e.message}`, { cause: e });
   }
   if (character.id !== incumbency.holder) {
     throw new Error(
       `character record ${characterPath} carries id '${character.id}', not incumbency holder '${incumbency.holder}' — refusing to project a bare office with no officer behind it`,
     );
   }
-  if (character.kind !== "session") {
+  if (character.kind !== "ai") {
     throw new Error(
-      `character '${character.id}' for office '${id}' is kind '${character.kind}', not 'session' — refusing to project a bare office with no officer behind it`,
+      `character '${character.id}' for office '${id}' requires explicit kind ai to project a Claude seat`,
     );
   }
   return { characterPath, incumbencyPath };
@@ -209,7 +214,7 @@ function verifyIncumbency(seating, repoRoot, id, role = "colleague") {
  * 2026-09-04: seating verification lives once upstream, harnesses carry
  * parameters only). Forward: every office in policy.colleagueOffices has a
  * colleagueSeatings entry whose incumbency settles to dignitas and whose
- * character is kind 'session' (verifyIncumbency). Reverse
+ * Character has kind 'ai' (verifyIncumbency). Reverse
  * (seated-but-unrostered): a dignitas-settled incumbency under
  * incumbenciesDir naming an office that is neither rootOffice nor on the
  * roster is an assigned officer nobody can dispatch, and refuses.
